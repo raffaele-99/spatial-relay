@@ -7,6 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B00000000000000000000010 /* ApplicationPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000017 /* ApplicationPickerView.swift */; };
+		B0000000000000000000000D /* RelayConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000014 /* RelayConfiguration.swift */; };
+		B0000000000000000000000E /* ShortcutController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000015 /* ShortcutController.swift */; };
+		B0000000000000000000000F /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000016 /* SettingsView.swift */; };
+		B0000000000000000000000C /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000013 /* LICENSE */; };
 		B00000000000000000000001 /* SpatialRelayApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000001 /* SpatialRelayApp.swift */; };
 		B00000000000000000000002 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000002 /* ContentView.swift */; };
 		B00000000000000000000003 /* RelayViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000003 /* RelayViewModel.swift */; };
@@ -31,6 +36,11 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		F00000000000000000000017 /* ApplicationPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationPickerView.swift; sourceTree = "<group>"; };
+		F00000000000000000000014 /* RelayConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayConfiguration.swift; sourceTree = "<group>"; };
+		F00000000000000000000015 /* ShortcutController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutController.swift; sourceTree = "<group>"; };
+		F00000000000000000000016 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		F00000000000000000000013 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		F00000000000000000000001 /* SpatialRelayApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpatialRelayApp.swift; sourceTree = "<group>"; };
 		F00000000000000000000002 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		F00000000000000000000003 /* RelayViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayViewModel.swift; sourceTree = "<group>"; };
@@ -47,7 +57,7 @@
 		F0000000000000000000000E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F0000000000000000000000F /* CoreLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreLogicTests.swift; sourceTree = "<group>"; };
 		F00000000000000000000010 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
-		F00000000000000000000011 /* SpatialRelay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SpatialRelay.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F00000000000000000000011 /* Spatial Relay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Spatial Relay.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F00000000000000000000012 /* SpatialRelayTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpatialRelayTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -73,6 +83,7 @@
 			isa = PBXGroup;
 			children = (
 				F00000000000000000000010 /* README.md */,
+				F00000000000000000000013 /* LICENSE */,
 				A00000000000000000000005 /* SpatialRelay */,
 				A00000000000000000000007 /* SpatialRelayTests */,
 				A00000000000000000000004 /* Products */,
@@ -82,7 +93,7 @@
 		A00000000000000000000004 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				F00000000000000000000011 /* SpatialRelay.app */,
+				F00000000000000000000011 /* Spatial Relay.app */,
 				F00000000000000000000012 /* SpatialRelayTests.xctest */,
 			);
 			name = Products;
@@ -94,6 +105,10 @@
 				F00000000000000000000001 /* SpatialRelayApp.swift */,
 				F00000000000000000000002 /* ContentView.swift */,
 				F00000000000000000000003 /* RelayViewModel.swift */,
+				F00000000000000000000014 /* RelayConfiguration.swift */,
+				F00000000000000000000015 /* ShortcutController.swift */,
+				F00000000000000000000016 /* SettingsView.swift */,
+				F00000000000000000000017 /* ApplicationPickerView.swift */,
 				A00000000000000000000006 /* Audio */,
 				F0000000000000000000000B /* SpatialRelay-Bridging-Header.h */,
 				F0000000000000000000000C /* Info.plist */,
@@ -142,7 +157,7 @@
 			);
 			name = SpatialRelay;
 			productName = SpatialRelay;
-			productReference = F00000000000000000000011 /* SpatialRelay.app */;
+			productReference = F00000000000000000000011 /* Spatial Relay.app */;
 			productType = "com.apple.product-type.application";
 		};
 		A00000000000000000000011 /* SpatialRelayTests */ = {
@@ -207,6 +222,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B0000000000000000000000A /* Assets.xcassets in Resources */,
+				B0000000000000000000000C /* LICENSE in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -227,6 +243,10 @@
 				B00000000000000000000001 /* SpatialRelayApp.swift in Sources */,
 				B00000000000000000000002 /* ContentView.swift in Sources */,
 				B00000000000000000000003 /* RelayViewModel.swift in Sources */,
+				B0000000000000000000000D /* RelayConfiguration.swift in Sources */,
+				B0000000000000000000000E /* ShortcutController.swift in Sources */,
+				B0000000000000000000000F /* SettingsView.swift in Sources */,
+				B00000000000000000000010 /* ApplicationPickerView.swift in Sources */,
 				B00000000000000000000004 /* CoreAudioSupport.swift in Sources */,
 				B00000000000000000000005 /* AudioHardwareClient.swift in Sources */,
 				B00000000000000000000006 /* RelayError.swift in Sources */,
@@ -384,8 +404,9 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.2;
 				MARKETING_VERSION = 0.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.shevlfs.SpatialRelay;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.lucafuda.AbletonSpatial;
+				PRODUCT_NAME = "Spatial Relay";
+				PRODUCT_MODULE_NAME = SpatialRelay;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "SpatialRelay/SpatialRelay-Bridging-Header.h";
 				SWIFT_STRICT_CONCURRENCY = complete;
@@ -413,8 +434,9 @@
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.2;
 				MARKETING_VERSION = 0.2.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.shevlfs.SpatialRelay;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.lucafuda.AbletonSpatial;
+				PRODUCT_NAME = "Spatial Relay";
+				PRODUCT_MODULE_NAME = SpatialRelay;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "SpatialRelay/SpatialRelay-Bridging-Header.h";
 				SWIFT_STRICT_CONCURRENCY = complete;
@@ -432,11 +454,11 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.2;
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.shevlfs.SpatialRelayTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lucafuda.AbletonSpatialTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_STRICT_CONCURRENCY = minimal;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SpatialRelay.app/Contents/MacOS/SpatialRelay";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Spatial Relay.app/Contents/MacOS/Spatial Relay";
 		};
 			name = Debug;
 		};
@@ -450,11 +472,11 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.2;
 				MARKETING_VERSION = 0.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.shevlfs.SpatialRelayTests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.lucafuda.AbletonSpatialTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_STRICT_CONCURRENCY = minimal;
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SpatialRelay.app/Contents/MacOS/SpatialRelay";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Spatial Relay.app/Contents/MacOS/Spatial Relay";
 			};
 			name = Release;
 		};

@@ -47,7 +47,7 @@ final class SampleBufferPlayer: @unchecked Sendable {
     private let capture: SRAudioCaptureBridge
     private let renderer = AVSampleBufferAudioRenderer()
     private let synchronizer = AVSampleBufferRenderSynchronizer()
-    private let serializationQueue = DispatchQueue(label: "com.shevlfs.SpatialRelay.sample-buffer-player")
+    private let serializationQueue = DispatchQueue(label: "com.lucafuda.AbletonSpatial.sample-buffer-player")
     private let queueKey = DispatchSpecificKey<UInt8>()
     private let factory: PCMSampleBufferFactory
     private let sampleRate: Double
@@ -173,13 +173,20 @@ final class SampleBufferPlayer: @unchecked Sendable {
         }
     }
 
+    var playbackState: (isRendering: Bool, seconds: Double) {
+        performSync {
+            let time = synchronizer.currentTime()
+            return (renderer.status == .rendering, time.isNumeric ? time.seconds : 0)
+        }
+    }
+
     private func pump() {
         guard isStarted && !failureWasDelivered else { return }
 
         if renderer.status == .failed {
             // AVQueuedSampleBufferRenderingStatus.failed is terminal. Normal
             // spatial-output changes are handled by the notifications below;
-            // retaining Spotify's muted tap for five seconds cannot recover a
+            // retaining Ableton's muted tap for five seconds cannot recover a
             // renderer that has actually entered this state.
             deliverFailure(RelayError.rendererFailed(renderer.error?.localizedDescription ?? "unknown renderer error"))
             return
@@ -229,7 +236,7 @@ final class SampleBufferPlayer: @unchecked Sendable {
             rendererRecoveryIsActive = false
         }
 
-        // If the control queue was delayed while Spotify was silent, the
+        // If the control queue was delayed while Ableton was silent, the
         // synchronizer may already be beyond the last queued frame when audio
         // resumes. Rebase before enqueueing so new PCM is never timestamped in
         // the past.
@@ -288,7 +295,7 @@ final class SampleBufferPlayer: @unchecked Sendable {
 
         // The ring is normally empty while the renderer stays prebuffered. When
         // its playhead actually reaches the final queued sample, freeze there;
-        // this handles even very short Spotify pauses without creating late PTS.
+        // this handles even very short Ableton pauses without creating late PTS.
         if timelineIsRunning, capture.availableFrameCount == 0 {
             let playhead = synchronizer.currentTime()
             let queuedEnd = mediaTime(forFrame: nextFrame)

@@ -24,26 +24,10 @@ struct OutputDeviceInfo: Equatable, Sendable {
     }
 }
 
-enum SpotifyProcessMatcher {
-    static func matches(bundleIdentifier: String, applicationName: String) -> Bool {
-        let bundle = bundleIdentifier
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        if !bundle.isEmpty {
-            return bundle == "com.spotify.client" || bundle.hasPrefix("com.spotify.client.")
-        }
-
-        // Older Core Audio process objects may not expose a bundle identifier.
-        // Only then fall back to the application name.
-        let name = applicationName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return name == "spotify" || name.hasPrefix("spotify helper")
-    }
-}
-
 final class AudioHardwareClient {
     private let systemObject = AudioObjectID(kAudioObjectSystemObject)
 
-    func spotifyProcesses() throws -> [AudioProcessInfo] {
+    func sourceProcesses(for source: SourceApplication) throws -> [AudioProcessInfo] {
         var address = propertyAddress(kAudioHardwarePropertyProcessObjectList)
         var byteCount: UInt32 = 0
         try CoreAudioFailure.check(
@@ -68,9 +52,11 @@ final class AudioHardwareClient {
             let bundleID = coreAudioBundleID.isEmpty ? (application?.bundleIdentifier ?? "") : coreAudioBundleID
             let applicationName = application?.localizedName ?? ""
 
-            guard SpotifyProcessMatcher.matches(
+            guard pid != ProcessInfo.processInfo.processIdentifier, SourceProcessMatcher.matches(
+                source: source,
                 bundleIdentifier: bundleID,
-                applicationName: applicationName
+                applicationName: applicationName,
+                executablePath: application?.executableURL?.path
             ) else {
                 return nil
             }
@@ -79,7 +65,7 @@ final class AudioHardwareClient {
                 id: objectID,
                 pid: pid,
                 bundleIdentifier: bundleID,
-                applicationName: applicationName.isEmpty ? "Spotify" : applicationName,
+                applicationName: applicationName.isEmpty ? source.name : applicationName,
                 isRunningOutput: (try? readBool(objectID, selector: kAudioProcessPropertyIsRunningOutput)) ?? false
             )
         }
@@ -112,9 +98,9 @@ final class AudioHardwareClient {
         )
     }
 
-    func createSpotifyTap(processes: [AudioProcessInfo], outputDevice: OutputDeviceInfo) throws -> AudioObjectID {
+    func createSourceTap(processes: [AudioProcessInfo], outputDevice: OutputDeviceInfo) throws -> AudioObjectID {
         let description = CATapDescription()
-        description.name = "Spatial Relay — Spotify"
+        description.name = "Spatial Relay — Source"
         description.processes = processes.map(\.id)
         description.isPrivate = true
         description.isExclusive = false
@@ -127,7 +113,7 @@ final class AudioHardwareClient {
         var tapID = AudioObjectID(kAudioObjectUnknown)
         try CoreAudioFailure.check(
             AudioHardwareCreateProcessTap(description, &tapID),
-            operation: "Creating the Spotify process tap"
+            operation: "Creating the source process tap"
         )
         return tapID
     }
@@ -148,7 +134,7 @@ final class AudioHardwareClient {
     }
 
     func createAggregateDevice(tapUID: String) throws -> AudioObjectID {
-        let aggregateUID = "com.shevlfs.SpatialRelay.aggregate.\(UUID().uuidString)"
+        let aggregateUID = "com.lucafuda.AbletonSpatial.aggregate.\(UUID().uuidString)"
         let tapEntry: [String: Any] = [
             kAudioSubTapUIDKey: tapUID,
             kAudioSubTapDriftCompensationKey: true

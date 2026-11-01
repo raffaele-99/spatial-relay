@@ -47,9 +47,9 @@ xcodebuild -quiet \
   DEVELOPMENT_TEAM= \
   build
 
-SOURCE_APP="$DERIVED_DATA_PATH/Build/Products/Release/SpatialRelay.app"
+SOURCE_APP="$DERIVED_DATA_PATH/Build/Products/Release/Spatial Relay.app"
 PACKAGED_APP="$STAGING_DIR/Spatial Relay.app"
-EXECUTABLE="$SOURCE_APP/Contents/MacOS/SpatialRelay"
+EXECUTABLE="$SOURCE_APP/Contents/MacOS/Spatial Relay"
 ARCHIVE="$OUTPUT_DIR/SpatialRelay-$VERSION-arm64.zip"
 CHECKSUM="$ARCHIVE.sha256"
 

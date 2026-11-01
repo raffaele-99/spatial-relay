@@ -1,78 +1,71 @@
 # Spatial Relay
 
-[![CI](https://github.com/shevlfs/spatial-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/shevlfs/spatial-relay/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+A macOS menu-bar companion that sends a selected application's stereo output through Apple's Spatialize Stereo renderer. It defaults to Ableton Live.
 
-Spatial Relay is a macOS menu-bar app that routes audio from Spotify Desktop through an Apple playback API that supports Spatialize Stereo. It is intended for AirPods models with Spatial Audio support.
-
-```text
-Spotify -> Core Audio process tap -> stereo Float32 PCM ring buffer
-        -> AVSampleBufferAudioRenderer -> current output device
-```
-
-The app runs in the menu bar and has no Dock icon. Closing its panel does not stop an active relay.
-
-## Requirements
-
-- Apple silicon Mac
-- macOS 14.2 or later
-- Spatial Audio-capable AirPods
-- Spotify Desktop (`com.spotify.client`)
-- Xcode 16.4 or later when building from source
-
-## Install
-
-Prebuilt Apple silicon packages are available on the [Releases page](https://github.com/shevlfs/spatial-relay/releases). Release builds are ad-hoc signed and are not notarized. For a normal Gatekeeper-trusted build, compile the app with your own Apple development identity.
-
-To build locally:
-
-1. Clone the repository.
-2. Open `SpatialRelay.xcodeproj` in Xcode.
-3. Select the **SpatialRelay** scheme and your Mac.
-4. Choose a Development Team if Xcode requests one.
-5. Run the app.
+Based on [Spatial Relay by shevlfs](https://github.com/shevlfs/spatial-relay), used under its MIT license. This fork adds a menu-bar control panel, a configurable source application, and a recordable global keyboard shortcut.
 
 ## Use
 
-1. Connect your AirPods and select them as the Mac's output.
-2. Start playback in Spotify.
-3. Open Spatial Relay from its waveform icon in the menu bar.
-4. Click **Start relay**.
-5. Approve **System Audio Recording** access when macOS asks.
-6. Open the macOS Sound or AirPods menu and select **Fixed** or **Head Tracked** under Spatial Audio.
+1. Open Spatial Relay. Select your AirPods as the Mac's output. If your source app has its own output-device setting, select the same AirPods there (System Default in Live also works when it follows the AirPods).
+2. Start playback in the source app, then turn on the switch beside the level meter. In Live, its audio engine must be enabled. Allow **System Audio Recording** if macOS asks.
+3. While the relay is running, open the macOS AirPods/Sound menu. For **Spatial Relay**, select **Spatial Audio → Fixed**. Fixed provides the effect without head tracking.
 
-Stop the relay before intentionally changing output devices. Use **Quit Spatial Relay** from the ellipsis menu to close the app and restore Spotify's direct output.
+Click the companion's waveform icon in the menu bar to open the dropdown, then use the switch to turn the relay on or off. Opening or closing the dropdown does not change audio routing. **Option–Command–S** toggles the relay directly by default. A filled icon means the relay is enabled; an outline means it is bypassed. Click outside the dropdown to dismiss it; **Quit** stops the relay and exits.
 
-## Audio and privacy
+The compact dropdown uses native macOS popover styling and Liquid Glass buttons on macOS 26 or later, with standard buttons on earlier versions.
 
-The relay accepts stereo, native-endian 32-bit floating-point PCM from Core Audio and submits Float32 PCM at the output device's nominal sample rate. It does not add lossy encoding, sample-rate conversion, normalization, EQ, or gain changes. Spotify's own source quality and normalization settings still apply.
+The global shortcut does not require Accessibility access. If another application has registered the shortcut, the controls show that it is unavailable and the menu-bar toggle remains usable.
 
-Audio remains in a bounded in-memory buffer. It is not written to disk, sent over the network, or collected as telemetry. Spotify's original output is muted only while the process tap is active. Normal stop, quit, and failure paths restore direct output.
+The app starts bypassed. The switch reflects relay routing; Apple's Spatial Audio setting is controlled separately in the AirPods menu. Select Fixed once for the intended listening mode.
 
-Spatial Audio mode changes can briefly reconfigure the renderer. Spatial Relay gives those changes a five-second recovery window, flushes and rebases the render timeline, and stops safely if the output does not recover.
+## Settings
 
-## Development
+Click the source app selector to open a searchable app list inside the same dropdown. Running apps appear first, followed by apps found in the Applications folders; the current source has a checkmark. Selecting an app saves it immediately and returns to the controls. Choosing a different app stops the current relay and restores direct audio; enable the relay to listen to the new source. One source app is selected at a time.
 
-Run the unit tests from the command line:
+Click the gear to switch to shortcut **Settings** inside the same dropdown. The back arrow returns to the relay controls.
+
+- **Toggle shortcut:** click the shortcut button, then press a key combination containing Command, Option, or Control. Escape cancels recording. The **×** button clears the shortcut while leaving the dropdown toggle available.
+- **Save** applies and remembers the shortcut across launches, then returns to the controls. Going back or dismissing the dropdown discards unsaved shortcut edits. **Reset** selects Option–Command–S; click Save to apply.
+
+Changing only the shortcut leaves audio running. The old shortcut is temporarily suspended during recording, then restored until Save. If macOS rejects the new registration, the old binding and saved settings remain intact. A shortcut can still overlap an application's ordinary menu commands, so choose a combination you do not use there.
+
+## Behavior
+
+The app taps audio processes matching the selected application's bundle ID, its helper bundle IDs, or executables inside its application bundle. The companion excludes itself. Other applications continue playing directly. The source's direct output is suppressed only while the process tap is being read. Bypass discards queued relay audio, stops capture, and releases the private aggregate device and tap so the source plays directly again.
+
+Audio remains in memory as stereo Float32 PCM. The relay does not record audio to disk, transmit it, apply gain changes, or add a lossy codec. The renderer uses an 80 ms prebuffer, in addition to device and macOS playback latency.
+
+Changing output devices or restarting the source's audio process stops the relay. Start it again after selecting the new output. Changes between Fixed, Head Tracked, and Off in the AirPods menu can briefly interrupt audio while Apple's renderer reconfigures.
+
+## Build and install
+
+Requires an Apple silicon Mac, macOS 14.2 or later, and Xcode 26 or later. Run:
 
 ```sh
-xcodebuild \
-  -project SpatialRelay.xcodeproj \
-  -scheme SpatialRelay \
-  -configuration Debug \
-  -destination 'platform=macOS,arch=arm64' \
-  CODE_SIGNING_ALLOWED=NO \
-  test
+./Scripts/install-local.sh
 ```
 
-CI runs tests, static analysis, and a Release build on a native arm64 macOS runner. Tags matching `vMAJOR.MINOR.PATCH` build an ad-hoc signed app, verify it, and publish a ZIP and SHA-256 checksum to GitHub Releases.
+This builds a locally signed Release app and installs it into `~/Applications/Spatial Relay.app`. Quit an existing copy before reinstalling.
 
-The hosted test suite cannot exercise the System Audio Recording prompt, Spotify playback, AirPods routing, or the Spatial Audio menu. Changes to those paths should also be checked on a physical Mac.
+## Verify
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request. Security reports are covered by [SECURITY.md](SECURITY.md).
+Run the transport, process-selection, settings-persistence, and shortcut-registration tests:
+
+```sh
+xcodebuild -project SpatialRelay.xcodeproj -scheme SpatialRelay -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath build CODE_SIGNING_ALLOWED=NO test
+```
+
+With the selected source playing and its output set to the AirPods, quit the normal app and launch its smoke test through LaunchServices. This uses the saved source setting, performs three six-second relay/bypass cycles, reports captured frames, peak level, dropped frames and stop time, and verifies that each stop releases the tap resources:
+
+```sh
+open -W --stdout /tmp/spatial-relay-smoke.log --stderr /tmp/spatial-relay-smoke-errors.log ~/Applications/Spatial\ Relay.app --args --smoke-test
+cat /tmp/spatial-relay-smoke.log
+```
+
+The smoke test temporarily changes the source's audio routing and may trigger the macOS audio-capture permission prompt. It stores no audio. Check that the reported peak is greater than zero; silent buffers alone do not establish capture permission. Passing the transport checks does not verify the audible spatial effect. Listen with Apple's mode set to Fixed to verify that effect. Check that the menu-bar click only opens the dropdown, and that the switch and your chosen shortcut toggle the relay.
+
+Launch with `open`, rather than executing the binary from a terminal. macOS can attribute a directly launched binary's capture request to the terminal, reject it for lacking an audio-capture usage description, and deliver silent buffers without a capture API error.
 
 ## License
 
-Spatial Relay is open source under the [MIT License](LICENSE).
-
-Spotify, AirPods, Spatial Audio, macOS, and Apple are trademarks of their respective owners. This project is independent and is not affiliated with, endorsed by, or sponsored by Spotify or Apple.
+MIT. See [LICENSE](LICENSE).

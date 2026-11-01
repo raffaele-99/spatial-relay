@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "A00000000000000000000010"
-               BuildableName = "SpatialRelay.app"
+               BuildableName = "Spatial Relay.app"
                BlueprintName = "SpatialRelay"
                ReferencedContainer = "container:SpatialRelay.xcodeproj">
             </BuildableReference>
@@ -72,7 +72,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A00000000000000000000010"
-            BuildableName = "SpatialRelay.app"
+            BuildableName = "Spatial Relay.app"
             BlueprintName = "SpatialRelay"
             ReferencedContainer = "container:SpatialRelay.xcodeproj">
          </BuildableReference>
@@ -89,7 +89,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A00000000000000000000010"
-            BuildableName = "SpatialRelay.app"
+            BuildableName = "Spatial Relay.app"
             BlueprintName = "SpatialRelay"
             ReferencedContainer = "container:SpatialRelay.xcodeproj">
          </BuildableReference>

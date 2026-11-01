@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import Foundation
+import UniformTypeIdentifiers
 
 @MainActor
 final class RelayViewModel: ObservableObject {
@@ -21,8 +22,8 @@ final class RelayViewModel: ObservableObject {
         let text: String
     }
 
-    @Published private(set) var spotifyDetail = "Looking for Spotify…"
-    @Published private(set) var spotifyState: CheckState = .warning
+    @Published private(set) var sourceDetail = "Looking for the source application…"
+    @Published private(set) var sourceState: CheckState = .warning
     @Published private(set) var outputDetail = "Looking for the current output…"
     @Published private(set) var outputState: CheckState = .warning
     @Published private(set) var message: Message?
@@ -30,10 +31,19 @@ final class RelayViewModel: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var meterLevel: CGFloat = 0
     @Published private(set) var latencyLabel = "~80 ms prebuffer"
+    @Published var shortcutAvailable = false
+    @Published var shortcutError: String?
+    @Published private(set) var configuration: RelayConfiguration
+    @Published private(set) var sourceIcon: NSImage
+    var registerShortcut: ((GlobalShortcut?) throws -> Void)?
+    var setShortcutRecording: ((Bool) -> Void)?
+    @Published var isShowingSettings = false
+    @Published var isShowingApplications = false
 
-    private let coordinator = AudioRelayCoordinator()
+    private let coordinator: AudioRelayCoordinator
+    private let settingsStore: RelaySettingsStore
     private let startupQueue = DispatchQueue(
-        label: "com.shevlfs.SpatialRelay.startup",
+        label: "com.lucafuda.AbletonSpatial.startup",
         qos: .userInitiated
     )
     private var discovery: RelayDiscovery?
@@ -43,6 +53,89 @@ final class RelayViewModel: ObservableObject {
     private var terminationCleanupIsRunning = false
     private var terminationCompletions: [() -> Void] = []
     private(set) var isReadyToTerminate = false
+
+    init(settingsStore: RelaySettingsStore = RelaySettingsStore()) {
+        self.settingsStore = settingsStore
+        let configuration = settingsStore.load()
+        self.configuration = configuration
+        sourceIcon = Self.applicationIcon(for: configuration.source)
+        coordinator = AudioRelayCoordinator(source: configuration.source)
+    }
+
+    static func applicationIcon(for source: SourceApplication) -> NSImage {
+        let workspace = NSWorkspace.shared
+        if let path = source.bundlePath, FileManager.default.fileExists(atPath: path) {
+            return workspace.icon(forFile: path)
+        }
+        if let url = workspace.urlForApplication(withBundleIdentifier: source.bundleIdentifier) {
+            return workspace.icon(forFile: url.path)
+        }
+        return workspace.icon(for: .applicationBundle)
+    }
+
+    var shortcutDescription: String {
+        guard let shortcut = configuration.shortcut else { return "Global shortcut: Not set" }
+        return shortcutAvailable ? "Global shortcut: \(shortcut.displayName)" : "Shortcut unavailable; use the menu bar icon."
+    }
+
+    var outputName: String { discovery?.outputDevice?.name ?? outputDetail }
+
+    var outputSampleRate: String? {
+        guard let sampleRate = discovery?.outputDevice?.sampleRate else { return nil }
+        return (sampleRate / 1_000).formatted(.number.precision(.fractionLength(0...1))) + " kHz"
+    }
+
+    func saveConfiguration(_ candidate: RelayConfiguration, completion: @escaping @MainActor @Sendable (Error?) -> Void) {
+        guard !isBusy, !isReadyToTerminate else { completion(SettingsError.busy); return }
+        guard candidate.isValid else { completion(SettingsError.invalidConfiguration); return }
+        let previous = configuration
+        let changesShortcut = candidate.shortcut != previous.shortcut
+        do {
+            if changesShortcut { try registerShortcut?(candidate.shortcut) }
+            if candidate.source == previous.source {
+                try settingsStore.save(candidate)
+                configuration = candidate
+                completion(nil)
+                return
+            }
+        } catch {
+            completion(error)
+            return
+        }
+
+        // Stop the old source before publishing or persisting the replacement.
+        isBusy = true
+        meterTimer?.invalidate()
+        meterTimer = nil
+        let coordinator = coordinator
+        startupQueue.async { [weak self] in
+            let result = Result { try coordinator.setSource(candidate.source) }
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.isBusy = false
+                    self.isRelaying = false
+                    self.meterLevel = 0
+                    do {
+                        try result.get()
+                        try self.settingsStore.save(candidate)
+                        self.configuration = candidate
+                        self.sourceIcon = Self.applicationIcon(for: candidate.source)
+                        self.message = nil
+                        self.refresh()
+                        completion(nil)
+                    } catch {
+                        if changesShortcut {
+                            do { try self.registerShortcut?(previous.shortcut) }
+                            catch { self.shortcutError = error.localizedDescription }
+                        }
+                        self.message = Message(kind: .error, text: error.localizedDescription)
+                        completion(error)
+                    }
+                }
+            }
+        }
+    }
 
     deinit {
         MainActor.assumeIsolated {
@@ -55,7 +148,7 @@ final class RelayViewModel: ObservableObject {
         if isRelaying { return !isBusy }
         return !isBusy &&
             discovery?.outputDevice != nil &&
-            !(discovery?.spotifyProcesses.isEmpty ?? true)
+            !(discovery?.sourceProcesses.isEmpty ?? true)
     }
 
     var menuBarSymbolName: String {
@@ -85,8 +178,8 @@ final class RelayViewModel: ObservableObject {
             apply(discovery)
         } catch {
             discovery = nil
-            spotifyDetail = "Unable to inspect audio processes"
-            spotifyState = .unavailable
+            sourceDetail = "Unable to inspect audio processes"
+            sourceState = .unavailable
             outputDetail = "Unable to inspect the current output"
             outputState = .unavailable
             message = Message(kind: .error, text: error.localizedDescription)
@@ -94,30 +187,11 @@ final class RelayViewModel: ObservableObject {
     }
 
     func toggleRelay() {
+        guard !isBusy, !isReadyToTerminate else { return }
         if isRelaying {
             stopRelay()
         } else {
             startRelay()
-        }
-    }
-
-    func openSpotify() {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client") else {
-            message = Message(kind: .error, text: "Spotify is not installed in a location macOS can find.")
-            return
-        }
-
-        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { [weak self] _, error in
-            guard let viewModel = self else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak viewModel] in
-                MainActor.assumeIsolated {
-                    if let error {
-                        viewModel?.message = Message(kind: .error, text: error.localizedDescription)
-                    } else {
-                        viewModel?.refresh()
-                    }
-                }
-            }
         }
     }
 
@@ -141,7 +215,7 @@ final class RelayViewModel: ObservableObject {
         // The serial startup queue gives cleanup strict ordering after a tap
         // creation that may still be waiting for the privacy prompt. AppKit's
         // terminate-later reply keeps the process alive, while leaving the main
-        // actor and menu responsive until Spotify has been safely unmuted.
+        // actor and menu responsive until the source has been safely unmuted.
         let coordinator = coordinator
         startupQueue.async { [weak self] in
             _ = coordinator.stop()
@@ -212,10 +286,7 @@ final class RelayViewModel: ObservableObject {
                     text: "Relay active, but \(output.name) does not look like Spatial Audio-capable AirPods. Choose your AirPods as the Mac's output, then restart the relay."
                 )
             } else {
-                message = Message(
-                    kind: .info,
-                    text: "Relay active. Spatial Audio is now controlled for Spatial Relay in the macOS Sound menu."
-                )
+                message = nil
             }
             startMetering()
         case .failure(let error):
@@ -233,14 +304,22 @@ final class RelayViewModel: ObservableObject {
         isBusy = true
         meterTimer?.invalidate()
         meterTimer = nil
-        let cleanupFailure = coordinator.stop()
         isRelaying = false
         meterLevel = 0
-        isBusy = false
-        message = cleanupFailure.map {
-            Message(kind: .error, text: $0.localizedDescription)
-        } ?? Message(kind: .info, text: "Relay stopped. Spotify is playing directly again.")
-        refreshRouteRowsPreservingMessage()
+        let coordinator = coordinator
+        startupQueue.async { [weak self] in
+            let cleanupFailure = coordinator.stop()
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.terminationCleanupIsRunning else { return }
+                    self.isBusy = false
+                    self.message = cleanupFailure.map {
+                        Message(kind: .error, text: $0.localizedDescription)
+                    }
+                    self.refreshRouteRowsPreservingMessage()
+                }
+            }
+        }
     }
 
     private func handlePipelineFailure(_ error: Error) {
@@ -281,15 +360,15 @@ final class RelayViewModel: ObservableObject {
     }
 
     private func apply(_ discovery: RelayDiscovery) {
-        if discovery.spotifyProcesses.isEmpty {
-            spotifyDetail = "Open Spotify and start playback"
-            spotifyState = .unavailable
+        if discovery.sourceProcesses.isEmpty {
+            sourceDetail = "Open \(configuration.source.name) and start playback"
+            sourceState = .unavailable
         } else {
-            let activeCount = discovery.spotifyProcesses.filter(\.isRunningOutput).count
-            spotifyDetail = activeCount > 0
+            let activeCount = discovery.sourceProcesses.filter(\.isRunningOutput).count
+            sourceDetail = activeCount > 0
                 ? "Audio stream detected"
                 : "Connected; waiting for playback"
-            spotifyState = activeCount > 0 ? .ready : .warning
+            sourceState = activeCount > 0 ? .ready : .warning
         }
 
         if let output = discovery.outputDevice {
@@ -305,8 +384,8 @@ final class RelayViewModel: ObservableObject {
         #if !arch(arm64)
         message = Message(kind: .error, text: RelayError.unsupportedMac.localizedDescription)
         #else
-        if discovery.spotifyProcesses.isEmpty {
-            message = Message(kind: .warning, text: "Spotify only appears in Core Audio after it opens an audio stream. Start a song, then click Refresh.")
+        if discovery.sourceProcesses.isEmpty {
+            message = Message(kind: .warning, text: "Open \(configuration.source.name), start playback through your AirPods, then click Refresh.")
         } else if let output = discovery.outputDevice, !output.isLikelySpatialAudioHeadphones {
             message = Message(kind: .warning, text: "The current output does not look like Spatial Audio-capable AirPods. Connect AirPods before starting the relay.")
         } else if !isRelaying {
@@ -323,8 +402,8 @@ final class RelayViewModel: ObservableObject {
             apply(discovery)
         } catch {
             discovery = nil
-            spotifyDetail = "Unable to inspect audio processes"
-            spotifyState = .unavailable
+            sourceDetail = "Unable to inspect audio processes"
+            sourceState = .unavailable
             outputDetail = "Unable to inspect the current output"
             outputState = .unavailable
         }
