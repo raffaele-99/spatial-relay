@@ -1,6 +1,6 @@
 # <img src="SpatialRelay/Assets.xcassets/AppIcon.appiconset/AppIcon-128.png" width="46" height="46" align="absmiddle" alt=""> Spatial Relay
 
-Listen to Ableton Live or another Mac app with Apple’s Spatial Audio on AirPods. Choose the source in the menu bar, then press <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>S</kbd> to compare spatial and direct playback. Other apps keep their usual output.
+Spatial Relay is a menu bar app that enables Spatial Audio for any application running on your Mac.
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/images/controls.webp">
@@ -9,9 +9,9 @@ Listen to Ableton Live or another Mac app with Apple’s Spatial Audio on AirPod
 
 ## Install from source
 
-Spatial Relay runs on Apple silicon with macOS 14.2 or later. For Spatial Audio, use [compatible AirPods](https://support.apple.com/guide/airpods/dev00eb7e0a3/web).
+Spatial Relay runs on Apple silicon with macOS 14.2 or later. You will need [compatible AirPods](https://support.apple.com/guide/airpods/dev00eb7e0a3/web) (obviously).
 
-Build with [Xcode 26 or later](https://developer.apple.com/xcode/system-requirements) on a supported Mac. Quit any open copy of Spatial Relay first.
+Build with [Xcode 26 or later](https://developer.apple.com/xcode/system-requirements) on a supported Mac.
 
 ```sh
 git clone https://github.com/raffaele-99/spatial-relay.git
@@ -31,8 +31,14 @@ The installer puts Spatial Relay in `~/Applications`. See how to [update](docs/i
 
 Press **Option–Command–S** to toggle the relay without leaving your app. The relay starts off and adds delay when active. Use direct playback when playing an instrument.
 
-Spatial Relay [processes audio in memory](docs/audio-routing.md#audio-data). It never saves audio or sends it over the network.
+## Permissions
+
+Spatial Relay will request access to your audio; this is because it [processes audio in memory](docs/audio-routing.md#audio-data). It never saves audio or sends it over the network.
+
+---
 
 [Change the shortcut](docs/playback.md#keyboard-shortcut) · [Troubleshooting](docs/troubleshooting.md) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+---
 
 Based on [Spatial Relay by shevlfs](https://github.com/shevlfs/spatial-relay). Released under the [MIT License](LICENSE).
