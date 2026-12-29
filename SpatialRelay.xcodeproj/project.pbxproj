@@ -19,10 +19,13 @@
 		B00000000000000000000005 /* AudioHardwareClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000005 /* AudioHardwareClient.swift */; };
 		B00000000000000000000006 /* RelayError.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000006 /* RelayError.swift */; };
 		B00000000000000000000007 /* AudioCaptureBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000008 /* AudioCaptureBridge.mm */; };
-		B00000000000000000000008 /* SampleBufferPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000009 /* SampleBufferPlayer.swift */; };
+		B00000000000000000000008 /* LiveAudioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000009 /* LiveAudioPlayer.swift */; };
+		B00000000000000000000011 /* LiveTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000018 /* LiveTimeline.swift */; };
 		B00000000000000000000009 /* AudioRelayCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000000A /* AudioRelayCoordinator.swift */; };
 		B0000000000000000000000A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000000E /* Assets.xcassets */; };
 		B0000000000000000000000B /* CoreLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000000F /* CoreLogicTests.swift */; };
+		B00000000000000000000012 /* LiveAudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00000000000000000000019 /* LiveAudioTests.swift */; };
+		B00000000000000000000013 /* Continuity.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0000000000000000000001A /* Continuity.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -49,13 +52,16 @@
 		F00000000000000000000006 /* RelayError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayError.swift; sourceTree = "<group>"; };
 		F00000000000000000000007 /* AudioCaptureBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AudioCaptureBridge.h; sourceTree = "<group>"; };
 		F00000000000000000000008 /* AudioCaptureBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = AudioCaptureBridge.mm; sourceTree = "<group>"; };
-		F00000000000000000000009 /* SampleBufferPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleBufferPlayer.swift; sourceTree = "<group>"; };
+		F00000000000000000000009 /* LiveAudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAudioPlayer.swift; sourceTree = "<group>"; };
+		F00000000000000000000018 /* LiveTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTimeline.swift; sourceTree = "<group>"; };
 		F0000000000000000000000A /* AudioRelayCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRelayCoordinator.swift; sourceTree = "<group>"; };
 		F0000000000000000000000B /* SpatialRelay-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "SpatialRelay-Bridging-Header.h"; sourceTree = "<group>"; };
 		F0000000000000000000000C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F0000000000000000000000D /* SpatialRelay.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SpatialRelay.entitlements; sourceTree = "<group>"; };
 		F0000000000000000000000E /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F0000000000000000000000F /* CoreLogicTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreLogicTests.swift; sourceTree = "<group>"; };
+		F00000000000000000000019 /* LiveAudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAudioTests.swift; sourceTree = "<group>"; };
+		F0000000000000000000001A /* Continuity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tools/LatencyProbe/Continuity.swift; sourceTree = SOURCE_ROOT; };
 		F00000000000000000000010 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		F00000000000000000000011 /* Spatial Relay.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Spatial Relay.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F00000000000000000000012 /* SpatialRelayTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SpatialRelayTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -126,7 +132,8 @@
 				F00000000000000000000006 /* RelayError.swift */,
 				F00000000000000000000007 /* AudioCaptureBridge.h */,
 				F00000000000000000000008 /* AudioCaptureBridge.mm */,
-				F00000000000000000000009 /* SampleBufferPlayer.swift */,
+				F00000000000000000000009 /* LiveAudioPlayer.swift */,
+				F00000000000000000000018 /* LiveTimeline.swift */,
 				F0000000000000000000000A /* AudioRelayCoordinator.swift */,
 			);
 			path = Audio;
@@ -136,6 +143,8 @@
 			isa = PBXGroup;
 			children = (
 				F0000000000000000000000F /* CoreLogicTests.swift */,
+				F00000000000000000000019 /* LiveAudioTests.swift */,
+				F0000000000000000000001A /* Continuity.swift */,
 			);
 			path = SpatialRelayTests;
 			sourceTree = "<group>";
@@ -251,7 +260,8 @@
 				B00000000000000000000005 /* AudioHardwareClient.swift in Sources */,
 				B00000000000000000000006 /* RelayError.swift in Sources */,
 				B00000000000000000000007 /* AudioCaptureBridge.mm in Sources */,
-				B00000000000000000000008 /* SampleBufferPlayer.swift in Sources */,
+				B00000000000000000000008 /* LiveAudioPlayer.swift in Sources */,
+				B00000000000000000000011 /* LiveTimeline.swift in Sources */,
 				B00000000000000000000009 /* AudioRelayCoordinator.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -261,6 +271,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				B0000000000000000000000B /* CoreLogicTests.swift in Sources */,
+				B00000000000000000000012 /* LiveAudioTests.swift in Sources */,
+				B00000000000000000000013 /* Continuity.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -3,22 +3,19 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface SRPCMChunk : NSObject
+/// A descriptor and its PCM are published together, once per complete HAL block.
+/// Both host times are in mach_absolute_time units.
+typedef struct {
+    AudioTimeStamp inputTime;
+    UInt64 callbackHostTime;
+    UInt32 frameCount;
+} SRCaptureBlock;
 
-@property(nonatomic, readonly) NSData *data;
-@property(nonatomic, readonly) UInt32 frameCount;
-
-- (instancetype)init NS_UNAVAILABLE;
-
-@end
-
-/// Copies HAL-owned tap buffers into a bounded, preallocated SPSC ring.
-/// The Core Audio callback performs no allocation, locking, logging, or UI work.
 @interface SRAudioCaptureBridge : NSObject {
 @public
     void *_captureStorage;
 @private
-    AudioObjectID _deviceID;
+    AudioDeviceID _deviceID;
     AudioDeviceIOProcID _ioProcID;
     BOOL _ioProcMayBeRunning;
 }
@@ -34,16 +31,21 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)startCapturingDevice:(AudioObjectID)deviceID
                       format:(AudioStreamBasicDescription)format
                        error:(NSError * _Nullable * _Nullable)error;
-
 - (BOOL)stopWithError:(NSError * _Nullable * _Nullable)error;
-- (void)reset;
 
-/// Call only from one non-real-time consumer queue.
-- (nullable SRPCMChunk *)dequeueChunkWithMaximumFrameCount:(UInt32)maximumFrameCount;
+/// Single consumer only. The head remains valid until consumed or discarded.
+/// A frame count of zero means there is no published block.
+@property(nonatomic, readonly) SRCaptureBlock nextBlock;
+- (BOOL)consumeBlockInto:(void *)destination byteCount:(NSUInteger)byteCount;
+- (void)discardBlock;
+
+/// Coalesces producer signals. The timeout is a watchdog for a stopped device.
+- (void)waitForAudio;
+- (void)wakeConsumer;
 
 #if DEBUG
-/// Deterministic unit-test hook. Never used by the app's relay path.
-- (void)debugEnqueueInterleavedFloatData:(NSData *)data;
+- (void)debugEnqueue:(NSData *)data time:(AudioTimeStamp)time;
+- (void)debugEnqueueLeft:(NSData *)left right:(NSData *)right time:(AudioTimeStamp)time;
 #endif
 
 @end

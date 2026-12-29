@@ -8,12 +8,11 @@ struct RelayDiscovery: Sendable {
 
 struct RelayMetrics: Sendable {
     let peakLevel: Float
-    let bufferedMilliseconds: Double
+    let pendingMilliseconds: Double
     let droppedFrameCount: UInt64
     let capturedFrameCount: UInt64
     let callbackCount: UInt64
-    let isRendering: Bool
-    let playbackSeconds: Double
+    let playback: PlaybackMetrics
 }
 
 final class AudioRelayCoordinator: @unchecked Sendable {
@@ -24,7 +23,7 @@ final class AudioRelayCoordinator: @unchecked Sendable {
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
     private var capture: SRAudioCaptureBridge?
-    private var player: SampleBufferPlayer?
+    private var player: LiveAudioPlayer?
     private var activeOutput: OutputDeviceInfo?
     private var activeProcessIDs = Set<AudioObjectID>()
     private var activeSampleRate: Double = 0
@@ -32,7 +31,8 @@ final class AudioRelayCoordinator: @unchecked Sendable {
     private var stalledCaptureChecks = 0
     private var sampleRateMismatchStartTime: DispatchTime?
 
-    private var isActive = false
+    private var activeSession: UUID?
+    private var isActive: Bool { activeSession != nil }
     private var source: SourceApplication
 
     init(source: SourceApplication = .ableton) {
@@ -95,14 +95,12 @@ final class AudioRelayCoordinator: @unchecked Sendable {
             aggregateID = try hardware.createAggregateDevice(tapUID: uid)
 
             let capture = SRAudioCaptureBridge()
-            let player = try SampleBufferPlayer(
-                capture: capture,
-                sampleRate: format.mSampleRate,
-                outputDeviceUID: output.uid
-            ) { [weak self] error in
+            let timing = try hardware.outputTiming(device: output.id, sampleRate: format.mSampleRate)
+            let session = UUID()
+            let player = try LiveAudioPlayer(capture: capture, output: output, timing: timing) { [weak self] error in
                 guard let self else { return }
                 self.controlQueue.async { [weak self] in
-                    guard let self, self.isActive else { return }
+                    guard let self, self.activeSession == session else { return }
                     // Flush playback before stopping the tap, then immediately release
                     // mutedWhenTapped so the source's direct output is restored.
                     let cleanupFailure = self.stopPipeline()
@@ -114,6 +112,14 @@ final class AudioRelayCoordinator: @unchecked Sendable {
 
             self.capture = capture
             self.player = player
+            try player.prepare()
+            // A privacy prompt or warm-up can outlive the selected route.
+            let current = try hardware.defaultOutputDevice()
+            guard current.id == output.id, current.uid == output.uid,
+                  abs(current.sampleRate - format.mSampleRate) <= 0.5 else {
+                throw RelayError.rendererFailed("the output changed during startup")
+            }
+            player.updateTiming(try hardware.outputTiming(device: output.id, sampleRate: format.mSampleRate))
 
             do {
                 try capture.startCapturingDevice(aggregateID, format: format)
@@ -128,7 +134,7 @@ final class AudioRelayCoordinator: @unchecked Sendable {
             lastCapturedFrameCount = capture.capturedFrameCount
             stalledCaptureChecks = 0
             sampleRateMismatchStartTime = nil
-            isActive = true
+            activeSession = session
 
             return RelayDiscovery(sourceProcesses: processes, outputDevice: output)
         } catch {
@@ -148,25 +154,23 @@ final class AudioRelayCoordinator: @unchecked Sendable {
     }
 
     private func stopPipeline() -> Error? {
-        isActive = false
+        activeSession = nil
         return tearDownPipeline()
     }
 
     func metrics() -> RelayMetrics {
         performSync {
             guard let capture, activeSampleRate > 0 else {
-                return RelayMetrics(peakLevel: 0, bufferedMilliseconds: 0, droppedFrameCount: 0, capturedFrameCount: 0, callbackCount: 0, isRendering: false, playbackSeconds: 0)
+                return RelayMetrics(peakLevel: 0, pendingMilliseconds: 0, droppedFrameCount: 0, capturedFrameCount: 0, callbackCount: 0, playback: PlaybackMetrics())
             }
             let buffered = Double(capture.availableFrameCount) / activeSampleRate * 1_000
-            let playback = player?.playbackState
             return RelayMetrics(
                 peakLevel: capture.peakLevel,
-                bufferedMilliseconds: buffered,
+                pendingMilliseconds: buffered,
                 droppedFrameCount: capture.droppedFrameCount,
                 capturedFrameCount: capture.capturedFrameCount,
                 callbackCount: capture.callbackCount,
-                isRendering: playback?.isRendering ?? false,
-                playbackSeconds: playback?.seconds ?? 0
+                playback: player?.metrics ?? PlaybackMetrics()
             )
         }
     }
@@ -188,7 +192,7 @@ final class AudioRelayCoordinator: @unchecked Sendable {
 
     private func healthFailureLocked() -> Error? {
         guard isActive, let activeOutput else { return nil }
-        let isWithinOutputGrace = player?.isWithinOutputReconfigurationGracePeriod() == true
+        let isWithinOutputGrace = player?.isReconfiguring == true
 
         guard capture?.isCapturing == true else {
             return RelayError.captureFailed("the Core Audio callback stopped")
@@ -213,6 +217,9 @@ final class AudioRelayCoordinator: @unchecked Sendable {
                 }
             } else {
                 sampleRateMismatchStartTime = nil
+                if output.id == activeOutput.id, output.uid == activeOutput.uid {
+                    player?.updateTiming(try hardware.outputTiming(device: output.id, sampleRate: activeSampleRate))
+                }
             }
 
             let processes = try hardware.sourceProcesses(for: source)

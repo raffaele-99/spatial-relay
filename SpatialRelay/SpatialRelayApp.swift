@@ -157,12 +157,22 @@ private final class SpatialRelayApplicationDelegate: NSObject, NSApplicationDele
                     }
                     let metrics = coordinator.metrics()
                     print("Cycle \(cycle): \(metrics.capturedFrameCount) frames, \(metrics.callbackCount) callbacks, peak \(peak), dropped \(metrics.droppedFrameCount)")
-                    print("Cycle \(cycle): renderer active \(metrics.isRendering), playback clock \(metrics.playbackSeconds) seconds")
+                    print("Cycle \(cycle): renderer active \(metrics.playback.isRendering), playback clock \(metrics.playback.seconds) seconds")
+                    let playback = metrics.playback
+                    print("Cycle \(cycle): scheduled \(playback.scheduledFrames) frames, expired \(playback.discardedFrames), recoveries \(playback.recoveries)")
+                    print("Cycle \(cycle): margin \(playback.schedulingMargin * 1000) ms, scheduled host delay \(playback.scheduledDelay * 1000) ms, pending PCM \(metrics.pendingMilliseconds) ms")
+                    print("Cycle \(cycle): longest callback-to-worker delay \(playback.maximumWakeDelay * 1000) ms")
                     guard metrics.capturedFrameCount > 0, metrics.droppedFrameCount == 0 else {
                         throw RelayError.captureFailed("smoke test received no frames or dropped frames")
                     }
-                    guard metrics.isRendering, metrics.playbackSeconds > 0 else {
+                    guard playback.scheduledFrames > 0, playback.isRendering, playback.seconds > 0 else {
                         throw RelayError.rendererFailed("the playback clock did not advance")
+                    }
+                    guard peak > 0 else {
+                        throw RelayError.captureFailed("no signal detected. Check playback and System Audio Recording permission")
+                    }
+                    guard playback.discardedFrames == 0 else {
+                        throw RelayError.rendererFailed("the scheduler missed a deadline")
                     }
                     let stopTime = Date()
                     if let error = coordinator.stop() { throw error }

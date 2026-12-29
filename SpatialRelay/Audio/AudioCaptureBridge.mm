@@ -5,155 +5,147 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <memory>
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/semaphore.h>
 #include <vector>
 
 namespace {
 
-// More than ten seconds at 48 kHz. This leaves ample headroom for an AirPods
-// spatial-mode hardware reconfiguration without dropping or compressing PCM.
-constexpr UInt32 kRingCapacityFrames = 524288;
+// Storage is a hard memory limit, not a playback queue target. After a stall
+// the consumer can skip expired descriptors without copying their samples.
+constexpr UInt32 kFrames = 65536;
+constexpr UInt32 kBlocks = 2048;
+static_assert((kFrames & (kFrames - 1)) == 0 && (kBlocks & (kBlocks - 1)) == 0);
+static_assert(std::atomic<UInt64>::is_always_lock_free &&
+              std::atomic<UInt32>::is_always_lock_free &&
+              std::atomic<bool>::is_always_lock_free);
 NSString *const kCaptureErrorDomain = @"com.lucafuda.AbletonSpatial.AudioCapture";
 
 struct CaptureStorage {
-    explicit CaptureStorage(UInt32 capacity)
-        : samples(static_cast<size_t>(capacity) * 2, 0.0f),
-          capacityFrames(capacity),
-          mask(capacity - 1) {}
-
-    std::vector<float> samples;
-    const UInt32 capacityFrames;
-    const UInt32 mask;
-
-    alignas(64) std::atomic<UInt64> readCursor { 0 };
-    alignas(64) std::atomic<UInt64> writeCursor { 0 };
-    std::atomic<UInt64> droppedFrames { 0 };
-    std::atomic<UInt64> formatMismatches { 0 };
-    std::atomic<UInt64> callbacks { 0 };
-    std::atomic<UInt64> capturedFrames { 0 };
-    std::atomic<UInt32> peakBits { 0 };
-
+    std::vector<float> samples = std::vector<float>(kFrames * 2);
+    std::vector<SRCaptureBlock> blocks = std::vector<SRCaptureBlock>(kBlocks);
+    alignas(64) std::atomic<UInt64> readBlock{0}, readFrame{0};
+    alignas(64) std::atomic<UInt64> writeBlock{0}, capturedFrames{0};
+    std::atomic<UInt64> droppedFrames{0}, formatMismatches{0}, callbacks{0};
+    std::atomic<UInt32> peakBits{0};
+    std::atomic<bool> wakePending{false};
+    semaphore_t signal = SEMAPHORE_NULL;
     bool nonInterleaved = false;
     UInt32 bytesPerFrame = 0;
 
+    CaptureStorage() {
+        if (semaphore_create(mach_task_self(), &signal, SYNC_POLICY_FIFO, 0) != KERN_SUCCESS) {
+            signal = SEMAPHORE_NULL;
+        }
+    }
+
+    ~CaptureStorage() {
+        if (signal != SEMAPHORE_NULL) semaphore_destroy(mach_task_self(), signal);
+    }
+
     void reset() noexcept {
-        readCursor.store(0, std::memory_order_release);
-        writeCursor.store(0, std::memory_order_release);
-        droppedFrames.store(0, std::memory_order_relaxed);
-        formatMismatches.store(0, std::memory_order_relaxed);
-        callbacks.store(0, std::memory_order_relaxed);
-        capturedFrames.store(0, std::memory_order_relaxed);
-        storePeak(0.0f);
+        readBlock = 0;
+        writeBlock = 0;
+        readFrame = 0;
+        capturedFrames = 0;
+        droppedFrames = 0;
+        formatMismatches = 0;
+        callbacks = 0;
+        peakBits = 0;
+    }
+
+    // No dispatch, allocation, or waiting in the HAL callback. All events
+    // before the consumer clears wakePending share a single semaphore credit.
+    void wake() noexcept {
+        if (!wakePending.exchange(true, std::memory_order_acq_rel) && signal != SEMAPHORE_NULL) {
+            semaphore_signal(signal);
+        }
+    }
+
+    void wait() noexcept {
+        if (semaphore_timedwait(signal, {0, 100000000}) == KERN_SUCCESS) {
+            wakePending.exchange(false, std::memory_order_acq_rel);
+        }
     }
 
     UInt32 available() const noexcept {
-        // Load the consumer-owned cursor first. If the consumer advances after
-        // this snapshot, the result is only conservatively high; it cannot
-        // underflow because the producer-owned cursor never moves backwards.
-        const auto read = readCursor.load(std::memory_order_acquire);
-        const auto write = writeCursor.load(std::memory_order_acquire);
-        if (write < read) return 0;
-        return static_cast<UInt32>(std::min<UInt64>(write - read, capacityFrames));
-    }
-
-    void storePeak(float peak) noexcept {
-        UInt32 bits = 0;
-        static_assert(sizeof(bits) == sizeof(peak));
-        std::memcpy(&bits, &peak, sizeof(bits));
-        peakBits.store(bits, std::memory_order_relaxed);
+        const auto read = readFrame.load(std::memory_order_acquire);
+        const auto write = capturedFrames.load(std::memory_order_acquire);
+        return write > read ? static_cast<UInt32>(std::min<UInt64>(write - read, kFrames)) : 0;
     }
 
     float takePeak() noexcept {
         const UInt32 bits = peakBits.exchange(0, std::memory_order_relaxed);
-        float peak = 0.0f;
-        std::memcpy(&peak, &bits, sizeof(peak));
-        return peak;
+        float value = 0;
+        std::memcpy(&value, &bits, sizeof(value));
+        return value;
     }
 
-    UInt32 writableFrames(UInt32 requested, UInt64 write, UInt64 read) noexcept {
-        const UInt64 occupied = write - read;
-        const UInt32 freeFrames = occupied >= capacityFrames
-            ? 0
-            : capacityFrames - static_cast<UInt32>(occupied);
-        const UInt32 writable = std::min(requested, freeFrames);
-        if (writable < requested) {
-            droppedFrames.fetch_add(requested - writable, std::memory_order_relaxed);
+    // A null right pointer denotes interleaved stereo. The single producer
+    // publishes the descriptor only after both channels have been copied.
+    void write(const float *left, const float *right, UInt32 frames,
+               const AudioTimeStamp *time, UInt64 callbackHostTime) noexcept {
+        if (!frames) return;
+        const UInt64 slot = writeBlock.load(std::memory_order_relaxed);
+        const UInt64 write = capturedFrames.load(std::memory_order_relaxed);
+        if (slot - readBlock.load(std::memory_order_acquire) >= kBlocks ||
+            write - readFrame.load(std::memory_order_acquire) + frames > kFrames) {
+            droppedFrames.fetch_add(frames, std::memory_order_relaxed);
+            wake();
+            return;
         }
-        return writable;
+        float peak = 0;
+        const UInt32 offset = static_cast<UInt32>(write) & (kFrames - 1);
+        if (right) {
+            for (UInt32 i = 0; i < frames; ++i) {
+                const UInt32 dst = ((offset + i) & (kFrames - 1)) * 2;
+                samples[dst] = left[i];
+                samples[dst + 1] = right[i];
+                peak = std::max(peak, std::max(std::fabs(left[i]), std::fabs(right[i])));
+            }
+        } else {
+            const UInt32 first = std::min(frames, kFrames - offset);
+            std::memcpy(samples.data() + offset * 2, left, first * 2 * sizeof(float));
+            if (first < frames) {
+                std::memcpy(samples.data(), left + first * 2, (frames - first) * 2 * sizeof(float));
+            }
+            for (UInt32 i = 0; i < frames * 2; ++i) peak = std::max(peak, std::fabs(left[i]));
+        }
+        peak = std::min(peak, 1.0f);
+        UInt32 bits = 0;
+        static_assert(sizeof(peak) == sizeof(bits));
+        std::memcpy(&bits, &peak, sizeof(bits));
+        peakBits.store(bits, std::memory_order_relaxed);
+        blocks[slot & (kBlocks - 1)] = {time ? *time : AudioTimeStamp{}, callbackHostTime, frames};
+        capturedFrames.store(write + frames, std::memory_order_release);
+        writeBlock.store(slot + 1, std::memory_order_release);
+        wake();
     }
 
-    void writeInterleaved(const float *source, UInt32 requestedFrames) noexcept {
-        if (source == nullptr || requestedFrames == 0) return;
-
-        const UInt64 write = writeCursor.load(std::memory_order_relaxed);
-        const UInt64 read = readCursor.load(std::memory_order_acquire);
-        const UInt32 frames = writableFrames(requestedFrames, write, read);
-        if (frames == 0) return;
-
-        const UInt32 offset = static_cast<UInt32>(write) & mask;
-        const UInt32 first = std::min(frames, capacityFrames - offset);
-        std::memcpy(samples.data() + static_cast<size_t>(offset) * 2,
-                    source,
-                    static_cast<size_t>(first) * 2 * sizeof(float));
-        if (first < frames) {
-            std::memcpy(samples.data(),
-                        source + static_cast<size_t>(first) * 2,
-                        static_cast<size_t>(frames - first) * 2 * sizeof(float));
-        }
-
-        float peak = 0.0f;
-        for (UInt32 index = 0; index < frames * 2; ++index) {
-            peak = std::max(peak, std::fabs(source[index]));
-        }
-        storePeak(std::min(peak, 1.0f));
-        capturedFrames.fetch_add(frames, std::memory_order_relaxed);
-        writeCursor.store(write + frames, std::memory_order_release);
+    SRCaptureBlock head() const noexcept {
+        const UInt64 slot = readBlock.load(std::memory_order_relaxed);
+        if (slot == writeBlock.load(std::memory_order_acquire)) return {};
+        return blocks[slot & (kBlocks - 1)];
     }
 
-    void writePlanar(const float *left, const float *right, UInt32 requestedFrames) noexcept {
-        if (left == nullptr || right == nullptr || requestedFrames == 0) return;
-
-        const UInt64 write = writeCursor.load(std::memory_order_relaxed);
-        const UInt64 read = readCursor.load(std::memory_order_acquire);
-        const UInt32 frames = writableFrames(requestedFrames, write, read);
-        if (frames == 0) return;
-
-        float peak = 0.0f;
-        for (UInt32 index = 0; index < frames; ++index) {
-            const UInt32 destination = (static_cast<UInt32>(write) + index) & mask;
-            samples[static_cast<size_t>(destination) * 2] = left[index];
-            samples[static_cast<size_t>(destination) * 2 + 1] = right[index];
-            peak = std::max(peak, std::max(std::fabs(left[index]), std::fabs(right[index])));
+    bool consume(void *destination, size_t byteCount) noexcept {
+        const UInt32 frames = head().frameCount;
+        if (!frames) return false;
+        const UInt64 read = readFrame.load(std::memory_order_relaxed);
+        if (destination) {
+            if (byteCount != frames * 2 * sizeof(float)) return false;
+            const UInt32 offset = static_cast<UInt32>(read) & (kFrames - 1);
+            const UInt32 first = std::min(frames, kFrames - offset);
+            std::memcpy(destination, samples.data() + offset * 2, first * 2 * sizeof(float));
+            if (first < frames) {
+                std::memcpy(static_cast<char *>(destination) + first * 2 * sizeof(float),
+                            samples.data(), (frames - first) * 2 * sizeof(float));
+            }
         }
-
-        storePeak(std::min(peak, 1.0f));
-        capturedFrames.fetch_add(frames, std::memory_order_relaxed);
-        writeCursor.store(write + frames, std::memory_order_release);
-    }
-
-    UInt32 readInterleaved(float *destination, UInt32 maximumFrames) noexcept {
-        if (destination == nullptr || maximumFrames == 0) return 0;
-
-        const UInt64 read = readCursor.load(std::memory_order_relaxed);
-        const UInt64 write = writeCursor.load(std::memory_order_acquire);
-        const UInt32 frames = static_cast<UInt32>(
-            std::min<UInt64>(maximumFrames, write - read)
-        );
-        if (frames == 0) return 0;
-
-        const UInt32 offset = static_cast<UInt32>(read) & mask;
-        const UInt32 first = std::min(frames, capacityFrames - offset);
-        std::memcpy(destination,
-                    samples.data() + static_cast<size_t>(offset) * 2,
-                    static_cast<size_t>(first) * 2 * sizeof(float));
-        if (first < frames) {
-            std::memcpy(destination + static_cast<size_t>(first) * 2,
-                        samples.data(),
-                        static_cast<size_t>(frames - first) * 2 * sizeof(float));
-        }
-
-        readCursor.store(read + frames, std::memory_order_release);
-        return frames;
+        readFrame.store(read + frames, std::memory_order_release);
+        readBlock.store(readBlock.load(std::memory_order_relaxed) + 1, std::memory_order_release);
+        return true;
     }
 };
 
@@ -169,7 +161,7 @@ bool isFloatAligned(const void *pointer) noexcept {
 OSStatus captureIOProc(AudioObjectID,
                        const AudioTimeStamp *,
                        const AudioBufferList *inputData,
-                       const AudioTimeStamp *,
+                       const AudioTimeStamp *inputTime,
                        AudioBufferList *,
                        const AudioTimeStamp *,
                        void *clientData) noexcept {
@@ -177,6 +169,7 @@ OSStatus captureIOProc(AudioObjectID,
     if (state == nullptr) {
         return noErr;
     }
+    const UInt64 callbackHostTime = mach_absolute_time();
     state->callbacks.fetch_add(1, std::memory_order_relaxed);
 
     if (inputData == nullptr || inputData->mNumberBuffers == 0) return noErr;
@@ -202,9 +195,9 @@ OSStatus captureIOProc(AudioObjectID,
 
         const UInt32 byteCount = leftBuffer.mDataByteSize;
         const UInt32 frameCount = byteCount / sizeof(float);
-        state->writePlanar(static_cast<const float *>(leftBuffer.mData),
-                           static_cast<const float *>(rightBuffer.mData),
-                           frameCount);
+        state->write(static_cast<const float *>(leftBuffer.mData),
+                     static_cast<const float *>(rightBuffer.mData),
+                     frameCount, inputTime, callbackHostTime);
     } else {
         if (inputData->mNumberBuffers != 1) {
             state->formatMismatches.fetch_add(1, std::memory_order_relaxed);
@@ -221,7 +214,7 @@ OSStatus captureIOProc(AudioObjectID,
         }
 
         const UInt32 frameCount = buffer.mDataByteSize / state->bytesPerFrame;
-        state->writeInterleaved(static_cast<const float *>(buffer.mData), frameCount);
+        state->write(static_cast<const float *>(buffer.mData), nullptr, frameCount, inputTime, callbackHostTime);
     }
 
     return noErr;
@@ -238,33 +231,12 @@ NSError *captureError(NSString *operation, OSStatus status) {
 
 } // namespace
 
-@interface SRPCMChunk ()
-@property(nonatomic, readwrite) NSData *data;
-@property(nonatomic, readwrite) UInt32 frameCount;
-- (instancetype)initWithData:(NSData *)data frameCount:(UInt32)frameCount;
-@end
-
-@implementation SRPCMChunk
-
-- (instancetype)initWithData:(NSData *)data frameCount:(UInt32)frameCount {
-    self = [super init];
-    if (self) {
-        _data = data;
-        _frameCount = frameCount;
-    }
-    return self;
-}
-
-@end
-
 @implementation SRAudioCaptureBridge
 
 - (instancetype)init {
     self = [super init];
     if (self) {
-        static_assert((kRingCapacityFrames & (kRingCapacityFrames - 1)) == 0,
-                      "Ring capacity must be a power of two");
-        _captureStorage = new CaptureStorage(kRingCapacityFrames);
+        _captureStorage = new CaptureStorage();
         _deviceID = kAudioObjectUnknown;
         _ioProcID = nullptr;
         _ioProcMayBeRunning = NO;
@@ -368,6 +340,10 @@ NSError *captureError(NSString *operation, OSStatus status) {
     }
 
     auto *state = storage(self);
+    if (state->signal == SEMAPHORE_NULL) {
+        if (error) *error = captureError(@"Creating the playback wake signal", kAudioHardwareUnspecifiedError);
+        return NO;
+    }
     state->reset();
     state->nonInterleaved = nonInterleaved;
     state->bytesPerFrame = expectedBytesPerFrame;
@@ -464,40 +440,38 @@ NSError *captureError(NSString *operation, OSStatus status) {
     return NO;
 }
 
-- (void)reset {
-    // Resetting cursors while the real-time producer is active would violate
-    // the SPSC ring invariants. The app only resets before capture or in tests.
-    if (_ioProcMayBeRunning) return;
-    auto *state = storage(self);
-    if (state != nullptr) state->reset();
+- (SRCaptureBlock)nextBlock {
+    return storage(self)->head();
 }
 
-- (SRPCMChunk *)dequeueChunkWithMaximumFrameCount:(UInt32)maximumFrameCount {
-    auto *state = storage(self);
-    if (state == nullptr || maximumFrameCount == 0) return nil;
+- (BOOL)consumeBlockInto:(void *)destination byteCount:(NSUInteger)byteCount {
+    return destination && storage(self)->consume(destination, byteCount);
+}
 
-    const UInt32 available = state->available();
-    const UInt32 requested = std::min(maximumFrameCount, available);
-    if (requested == 0) return nil;
+- (void)discardBlock {
+    storage(self)->consume(nullptr, 0);
+}
 
-    NSMutableData *data = [NSMutableData dataWithLength:static_cast<NSUInteger>(requested) * 2 * sizeof(float)];
-    const UInt32 actual = state->readInterleaved(static_cast<float *>(data.mutableBytes), requested);
-    if (actual == 0) return nil;
-    if (actual < requested) {
-        data.length = static_cast<NSUInteger>(actual) * 2 * sizeof(float);
-    }
-    return [[SRPCMChunk alloc] initWithData:data frameCount:actual];
+- (void)waitForAudio {
+    storage(self)->wait();
+}
+
+- (void)wakeConsumer {
+    storage(self)->wake();
 }
 
 #if DEBUG
-- (void)debugEnqueueInterleavedFloatData:(NSData *)data {
-    auto *state = storage(self);
-    if (_ioProcMayBeRunning ||
-        state == nullptr ||
-        !isFloatAligned(data.bytes) ||
-        data.length % (2 * sizeof(float)) != 0) return;
-    const UInt32 frames = static_cast<UInt32>(data.length / (2 * sizeof(float)));
-    state->writeInterleaved(static_cast<const float *>(data.bytes), frames);
+- (void)debugEnqueue:(NSData *)data time:(AudioTimeStamp)time {
+    if (_ioProcMayBeRunning || !isFloatAligned(data.bytes) || data.length % (2 * sizeof(float))) return;
+    storage(self)->write(static_cast<const float *>(data.bytes), nullptr,
+                         static_cast<UInt32>(data.length / (2 * sizeof(float))), &time, mach_absolute_time());
+}
+
+- (void)debugEnqueueLeft:(NSData *)left right:(NSData *)right time:(AudioTimeStamp)time {
+    if (_ioProcMayBeRunning || !isFloatAligned(left.bytes) || !isFloatAligned(right.bytes) ||
+        left.length != right.length || left.length % sizeof(float)) return;
+    storage(self)->write(static_cast<const float *>(left.bytes), static_cast<const float *>(right.bytes),
+                         static_cast<UInt32>(left.length / sizeof(float)), &time, mach_absolute_time());
 }
 #endif
 

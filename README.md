@@ -33,7 +33,9 @@ Changing only the shortcut leaves audio running. The old shortcut is temporarily
 
 The app taps audio processes matching the selected application's bundle ID, its helper bundle IDs, or executables inside its application bundle. The companion excludes itself. Other applications continue playing directly. The source's direct output is suppressed only while the process tap is being read. Bypass discards queued relay audio, stops capture, and releases the private aggregate device and tap so the source plays directly again.
 
-Audio remains in memory as stereo Float32 PCM. The relay does not record audio to disk, transmit it, apply gain changes, or add a lossy codec. The renderer uses an 80 ms prebuffer, in addition to device and macOS playback latency.
+Audio stays in memory as stereo Float32 PCM. The relay does not save or transmit audio. It warms up Apple's renderer with silence while the source still plays directly. Once capture begins, each Core Audio callback publishes a complete stereo block with its hardware timestamp and wakes the playback worker.
+
+The worker converts capture time to a presentation deadline using the I/O period, the device's output latency, and a scheduling margin of at least 60 ms or three output periods, whichever is longer. It compares the renderer's clock with this target while audio plays. After a stall it skips expired blocks and fades in for up to 2 ms. Repeated missed deadlines can add up to 40 ms of headroom. The margin can return to baseline at a break in the stream after 30 seconds without a miss. The scheduling margin is only part of the delay you hear.
 
 Changing output devices or restarting the source's audio process stops the relay. Start it again after selecting the new output. Changes between Fixed, Head Tracked, and Off in the AirPods menu can briefly interrupt audio while Apple's renderer reconfigures.
 
@@ -55,14 +57,30 @@ Run the transport, process-selection, settings-persistence, and shortcut-registr
 xcodebuild -project SpatialRelay.xcodeproj -scheme SpatialRelay -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath build CODE_SIGNING_ALLOWED=NO test
 ```
 
-With the selected source playing and its output set to the AirPods, quit the normal app and launch its smoke test through LaunchServices. This uses the saved source setting, performs three six-second relay/bypass cycles, reports captured frames, peak level, dropped frames and stop time, and verifies that each stop releases the tap resources:
+### Measure digital delay and continuity
+
+The optional [latency probe](Tools/LatencyProbe) builds separately using the app's capture bridge, scheduler and renderer. It generates a quiet, deterministic stereo signal in a helper process and taps only the helper and its own renderer. macOS may ask for System Audio Recording permission for Spatial Timing. The probe compares both channels in memory and saves only test statistics. It never changes the default device, source selection, volume or AirPods settings.
+
+Use BlackHole 2ch at 48 kHz for a silent test, or select AirPods at 48 kHz for a real output route. The arguments are the route, signal duration in seconds (2–120), and an optional simulated worker stall in milliseconds (0 or 100–800). Run one example at a time. The script reuses the signed probe until its sources change. Use `./Scripts/check-latency.sh build` to compile and verify it without starting audio.
+
+```sh
+./Scripts/check-latency.sh blackhole 10 0
+./Scripts/check-latency.sh blackhole 10 420
+./Scripts/check-latency.sh airpods 30 0
+```
+
+The probe matches the input and output waveforms in 128-frame windows, checks continuity, and reports the difference between their Core Audio timestamps. A normal run must stay within the scheduling margin plus two output periods and 5 ms, with at most 3 ms of measured variation. A stall run must also recover once, skip only the expected interval within the analysis tolerance, and resume without replaying stale audio. Unmatched output and skipped input can describe the same gap. Do not add those counts. This test measures digital relay delay. It cannot establish Bluetooth or acoustic latency, or verify that macOS applied the Fixed spatial effect.
+
+### Check the installed app
+
+With the selected source playing and its output set to the AirPods, quit the normal app and launch its smoke test through LaunchServices. This uses the saved source setting, performs three six-second relay/bypass cycles, checks for signal and expired frames, and verifies that each stop releases the tap resources. The scheduled host delay includes the route's reported hardware latency. The pending PCM figure covers only blocks waiting in the capture ring.
 
 ```sh
 open -W --stdout /tmp/spatial-relay-smoke.log --stderr /tmp/spatial-relay-smoke-errors.log ~/Applications/Spatial\ Relay.app --args --smoke-test
 cat /tmp/spatial-relay-smoke.log
 ```
 
-The smoke test temporarily changes the source's audio routing and may trigger the macOS audio-capture permission prompt. It stores no audio. Check that the reported peak is greater than zero; silent buffers alone do not establish capture permission. Passing the transport checks does not verify the audible spatial effect. Listen with Apple's mode set to Fixed to verify that effect. Check that the menu-bar click only opens the dropdown, and that the switch and your chosen shortcut toggle the relay.
+The smoke test temporarily changes the source's audio routing and may trigger the macOS audio-capture permission prompt. It stores no audio. Keep the source playing throughout all three cycles. Listen with Apple's mode set to Fixed to verify the audible spatial effect. Check that the menu-bar click only opens the dropdown, and that the switch and your chosen shortcut toggle the relay.
 
 Launch with `open`, rather than executing the binary from a terminal. macOS can attribute a directly launched binary's capture request to the terminal, reject it for lacking an audio-capture usage description, and deliver silent buffers without a capture API error.
 

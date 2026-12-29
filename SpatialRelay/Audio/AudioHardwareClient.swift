@@ -98,6 +98,46 @@ final class AudioHardwareClient {
         )
     }
 
+    /// HAL reports device and stream latencies separately. A global-scope
+    /// device query can return zero even on a high-latency Bluetooth route.
+    func outputTiming(device: AudioDeviceID, sampleRate: Double) throws -> OutputTiming {
+        func frames(_ object: AudioObjectID, _ key: AudioObjectPropertySelector,
+                    _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) throws -> UInt32 {
+            var address = propertyAddress(key, scope: scope)
+            var count: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            try CoreAudioFailure.check(
+                AudioObjectGetPropertyData(object, &address, 0, nil, &size, &count),
+                operation: "Reading output timing"
+            )
+            return count
+        }
+
+        let output = kAudioObjectPropertyScopeOutput
+        var streams = propertyAddress(kAudioDevicePropertyStreams, scope: output)
+        var size: UInt32 = 0
+        try CoreAudioFailure.check(
+            AudioObjectGetPropertyDataSize(device, &streams, 0, nil, &size),
+            operation: "Reading output stream count"
+        )
+        let count = Int(size) / MemoryLayout<AudioStreamID>.size
+        guard count > 0 else { throw RelayError.noOutputDevice }
+        var ids = [AudioStreamID](repeating: kAudioObjectUnknown, count: count)
+        let status = ids.withUnsafeMutableBytes { bytes in
+            AudioObjectGetPropertyData(device, &streams, 0, nil, &size, bytes.baseAddress!)
+        }
+        try CoreAudioFailure.check(status, operation: "Reading output streams")
+
+        // The source tap and the renderer both use the first stereo stream.
+        return try OutputTiming(
+            sampleRate: sampleRate,
+            deviceFrames: frames(device, kAudioDevicePropertyLatency, output),
+            streamFrames: frames(ids[0], kAudioStreamPropertyLatency),
+            safetyFrames: frames(device, kAudioDevicePropertySafetyOffset, output),
+            bufferFrames: frames(device, kAudioDevicePropertyBufferFrameSize)
+        )
+    }
+
     func createSourceTap(processes: [AudioProcessInfo], outputDevice: OutputDeviceInfo) throws -> AudioObjectID {
         let description = CATapDescription()
         description.name = "Spatial Relay — Source"

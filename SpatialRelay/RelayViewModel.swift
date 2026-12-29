@@ -30,7 +30,6 @@ final class RelayViewModel: ObservableObject {
     @Published private(set) var isRelaying = false
     @Published private(set) var isBusy = false
     @Published private(set) var meterLevel: CGFloat = 0
-    @Published private(set) var latencyLabel = "~80 ms prebuffer"
     @Published var shortcutAvailable = false
     @Published var shortcutError: String?
     @Published private(set) var configuration: RelayConfiguration
@@ -343,9 +342,6 @@ final class RelayViewModel: ObservableObject {
                 let metrics = self.coordinator.metrics()
                 let shapedPeak = CGFloat(pow(max(0, min(1, metrics.peakLevel)), 0.45))
                 self.meterLevel = max(shapedPeak, self.meterLevel * 0.72)
-                self.latencyLabel = metrics.droppedFrameCount == 0
-                    ? "~80 ms prebuffer"
-                    : "\(metrics.droppedFrameCount) frames dropped"
 
                 self.healthTick += 1
                 if self.healthTick >= 8 {
