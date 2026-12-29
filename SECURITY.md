@@ -1,7 +1,21 @@
-# Security
+# Security and audio privacy
 
-Security-sensitive bugs include cases where the app captures the wrong process, writes or transmits audio, fails to restore Spotify's direct output, or mishandles macOS permissions.
+## When to send a private report
 
-Please do not publish exploit details in a public issue. Use GitHub's private vulnerability reporting for this repository when available. Otherwise, contact [@shevlfs](https://github.com/shevlfs) through GitHub before sharing sensitive details.
+Send a private report if one of these problems occurs.
 
-Security fixes are made against the latest release and the `main` branch. Older releases may not receive separate patches.
+- Spatial Relay captures audio from an app outside the [source selection](docs/audio-routing.md#capture-limits).
+- Capture continues after you stop the relay.
+- Spatial Relay saves audio to a file or sends audio through a network.
+- Direct playback does not start again after you quit Spatial Relay.
+- Spatial Relay captures audio without the necessary macOS permission.
+
+## How to send a report
+
+1. Contact the repository owner, [@raffaele-99](https://github.com/raffaele-99), through an existing private channel.
+2. If you have no private channel, request one in a [repository issue](https://github.com/raffaele-99/spatial-relay/issues/new?title=Private%20security%20contact%20requested). Do not include details of the problem.
+3. Send the details only through the private channel.
+
+Include the app version or commit, macOS version, source app, and output model. Give the sequence of actions and the result. Specify whether direct playback started again after you stopped the relay.
+
+Do not send audio, passwords, or unedited diagnostic logs. Remove personal names, device identifiers, and file paths from the report.

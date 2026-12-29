@@ -1,0 +1,15 @@
+name: Feature request
+description: Suggest a change to Spatial Relay.
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What do you want to do?
+      description: Describe the task and the part that is difficult with the current controls.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What result would help?
+      description: Give an example with your source app or audio output if applicable.

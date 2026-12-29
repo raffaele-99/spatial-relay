@@ -1,0 +1,32 @@
+name: Bug report
+description: Report a problem with playback, installation, or the controls.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For audio privacy or permission problems, use the [security policy](https://github.com/raffaele-99/spatial-relay/blob/main/SECURITY.md). Do not attach audio or personal information.
+  - type: input
+    id: versions
+    attributes:
+      label: Software versions
+      description: Include the macOS version and the Spatial Relay version or commit.
+  - type: input
+    id: route
+    attributes:
+      label: Audio path
+      description: For playback problems, give the source app, output model, sample rate, and Spatial Audio mode.
+      placeholder: Ableton Live 12, AirPods Max, 48 kHz, Fixed
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce the problem
+      description: Start with the relay state and the selected app.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual results
+      description: For playback problems, compare the results with the relay on and off.
+    validations:
+      required: true
